@@ -53,7 +53,7 @@
 | `history` / `ghistory` ×(daily/weekly/monthly/annual) | ✓ | ✓ | Filterable |
 | `summary` / `stats` / `timesheet` / `projects` / `tags` / `udas` | ✓ | ✓ | |
 | `version` / aliases (`alias.*`) | ✓ | ✓ | Alias expands the first command token |
-| `sync` | ✓ | ✗ | **Intentional** — TaskPeasant is local-first; the YAML file is the sync surface. `tp sync` prints a short explanation with alternatives (CLI only) |
+| `sync` | ✓ | ✗ | **Intentional** — TaskPeasant is local-first; the YAML file is the sync surface. `tp sync` and `execute_command("task sync", ...)` both give a short explanation with alternatives |
 | `diagnostics` / `execute` / `calc` | ✓ | ✗ | Low value in an embedded engine |
 | Hooks (`on-add`, `on-modify`, …) | ✓ | ✗ | Host apps embed the library and hook in Python instead |
 

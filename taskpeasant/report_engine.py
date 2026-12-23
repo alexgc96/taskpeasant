@@ -339,7 +339,7 @@ def _combine_filters(report_filter: str, user_tokens: List[str]) -> List[str]:
     """(report filter) AND (user filter) — parenthesised so `or` inside
     either side can't leak across, mirroring TW."""
     rep = shlex.split(report_filter) if report_filter else []
-    usr = list(user_tokens or [])
+    usr = [t for t in user_tokens or [] if t.strip()]   # '' is no filter
     if rep and usr:
         return ["("] + rep + [")", "("] + usr + [")"]
     return rep or usr

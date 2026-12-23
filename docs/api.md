@@ -231,8 +231,9 @@ cmd_bulk(
 ```
 
 Apply a mutation verb to every task matching a filter expression. One
-read, one write. Inapplicable tasks are skipped and counted; unusable
-filter tokens or mod errors abort before anything is written.
+read, one write. Inapplicable tasks are skipped and counted; an empty filter,
+unusable filter tokens (`limit:` included) or mod errors abort before anything
+is written.
 
 ```python
 tp.cmd_bulk("project.yaml", ["+OVERDUE"], "done")

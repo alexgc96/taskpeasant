@@ -6,7 +6,8 @@ import pytest
 
 from taskpeasant import commands, execute_command, read_tasks
 
-from .conftest import UUID_DONE, UUID_OVERDUE, UUID_PLAIN, UUID_SOON
+from .conftest import (UUID_DELETED, UUID_DONE, UUID_OVERDUE, UUID_PLAIN,
+                       UUID_SOON)
 
 
 def by_uuid(path):
@@ -136,3 +137,89 @@ def test_bulk_delete(seeded_yaml):
     out = execute_command("task project:web delete", seeded_yaml)
     assert out.startswith("Deleted 1 task(s)")
     assert by_uuid(seeded_yaml)[UUID_PLAIN].status == "deleted"
+
+
+# ── `-1` is a mistyped ID, not "every task not tagged 1" (#41) ───────────────
+
+@pytest.mark.parametrize("filt", ["-1", "-99", "-1-2", "-1,2", "'( -1 )'",
+                                  "(-1)", "project:film -1", "+urgent or -1"])
+@pytest.mark.parametrize("verb", ["done", "delete", "start", "stop", "purge",
+                                  "duplicate", "modify +x", "annotate x",
+                                  "append x", "prepend x", "denotate"])
+def test_minus_id_changes_nothing(seeded_yaml, filt, verb):
+    with open(seeded_yaml, encoding="utf-8") as f:
+        before = f.read()
+    out = execute_command(f"task {filt} {verb}", seeded_yaml)
+    assert out.startswith("Error: '-")
+    with open(seeded_yaml, encoding="utf-8") as f:
+        assert f.read() == before
+
+
+def test_numeric_tag_still_filters(yaml_file):
+    execute_command("task add old +2026", yaml_file)
+    execute_command("task add new", yaml_file)
+    assert execute_command("task count -2026", yaml_file) == "1"
+    out = execute_command("task not +2026 done", yaml_file)
+    assert out.startswith("Completed 1 task(s)")
+    assert {t.description: t.status for t in read_tasks(yaml_file)} == {
+        "old": "pending", "new": "completed"}
+
+
+def test_minus_tag_still_bulk(seeded_yaml):
+    out = execute_command("task -urgent delete", seeded_yaml)
+    assert out.startswith("Deleted")
+    assert by_uuid(seeded_yaml)[UUID_OVERDUE].status == "pending"
+
+
+@pytest.mark.parametrize("target", ["status:deleted", UUID_DELETED[:8]])
+def test_done_leaves_deleted_tasks_alone(seeded_yaml, target):
+    before = by_uuid(seeded_yaml)[UUID_DELETED].to_dict()
+    out = execute_command(f"task {target} done", seeded_yaml)
+    assert "skipped" in out or "already deleted" in out
+    assert by_uuid(seeded_yaml)[UUID_DELETED].to_dict() == before
+
+
+def test_cli_refuses_minus_id_without_asking(seeded_yaml, tmp_path,
+                                             monkeypatch, capsys):
+    from taskpeasant import __main__ as cli
+    monkeypatch.setenv("HOME", str(tmp_path))
+    for var in ("XDG_CONFIG_HOME", "TASKPEASANT_CONFIG", "TASKPEASANT_TASKRC",
+                "TASKRC"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True, raising=False)
+    monkeypatch.setattr(cli.Confirm, "ask",
+                        lambda *a, **k: pytest.fail("asked to confirm"))
+    monkeypatch.setattr("sys.argv", ["tp", "-f", seeded_yaml, "-1", "delete"])
+    cli.main()
+    assert "not a task ID" in capsys.readouterr().out
+    assert by_uuid(seeded_yaml)[UUID_PLAIN].status == "pending"
+
+
+# ── `limit:` and an empty filter are not "every task" ────────────────────────
+
+@pytest.mark.parametrize("filt, error", [
+    ("limit:1", "Error: 'limit:1' only works in reports"),
+    ("LIMIT:1", "Error: 'LIMIT:1' only works in reports"),
+    ("limit:page", "Error: 'limit:page' only works in reports"),
+    ("limit:", "Error: 'limit:' only works in reports"),
+    ("+urgent limit:1", "Error: 'limit:1' only works in reports"),
+    ("'(limit:1 or +urgent)'", "Error: 'limit:1' only works in reports"),
+    ("''", "Error: empty filter"),
+    ("'' ' '", "Error: empty filter"),
+])
+@pytest.mark.parametrize("verb", ["done", "delete", "start", "stop", "purge",
+                                  "duplicate", "modify +x", "annotate x",
+                                  "append x", "prepend x", "denotate"])
+def test_limit_or_empty_filter_changes_nothing(seeded_yaml, filt, error, verb):
+    with open(seeded_yaml, encoding="utf-8") as f:
+        before = f.read()
+    assert execute_command(f"task {filt} {verb}", seeded_yaml).startswith(error)
+    with open(seeded_yaml, encoding="utf-8") as f:
+        assert f.read() == before
+
+
+def test_cmd_bulk_refuses_no_filter(seeded_yaml):
+    before = by_uuid(seeded_yaml)[UUID_PLAIN].to_dict()
+    out = commands.cmd_bulk(seeded_yaml, [], "delete")
+    assert out.startswith("Error: empty filter")
+    assert by_uuid(seeded_yaml)[UUID_PLAIN].to_dict() == before

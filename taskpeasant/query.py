@@ -164,6 +164,7 @@ _ALL_MODS = frozenset(_MOD_BEFORE + _MOD_AFTER + _MOD_IS + _MOD_ISNT +
                       ("word", "noword", "by", "any", "none"))
 
 _ID_SPEC_RE = re.compile(r'^\d+(-\d+)?(,\d+(-\d+)?)*$')
+_MINUS_ID_RE = re.compile(r'^-\d[\d,-]*$')     # -1  -1-5  -1,3
 
 
 def _canonical_attr(name: str) -> str:
@@ -441,7 +442,9 @@ class _Parser:
         self.tokens = tokens
         self.pos = 0
         self.unknown: list = []   # tokens that compiled to no predicate
+        self.minus_ids: list = []  # -tag tokens that look like an ID: -1
         self.limit: str = ""      # value of a limit:N / limit:page token
+        self.limit_token: str = ""   # that token as typed, e.g. "limit:"
 
     def peek(self) -> Optional[str]:
         return self.tokens[self.pos] if self.pos < len(self.tokens) else None
@@ -512,8 +515,11 @@ class _Parser:
         if tok.lower() in ("and", "or", "xor"):
             raise FilterError(f"unexpected operator '{tok}' in filter")
         self.next()
+        if _MINUS_ID_RE.match(tok):
+            self.minus_ids.append(tok)
         if tok.lower().startswith("limit:"):
             self.limit = tok[6:]
+            self.limit_token = tok
             return _True()
         fn = _compile_leaf(tok.strip())
         if fn is None:
@@ -537,7 +543,9 @@ class Filter:
     def __init__(self):
         self._root = _True()
         self.unknown_tokens: list = []
+        self.minus_ids: list = []
         self.limit: str = ""      # "" | "page" | numeric string (limit:N)
+        self.limit_token: str = ""   # the limit: token as typed
 
     @classmethod
     def parse(cls, tokens: list) -> "Filter":
@@ -546,7 +554,9 @@ class Filter:
         parser = _Parser(_retokenize(clean))
         f._root = parser.parse()
         f.unknown_tokens = parser.unknown
+        f.minus_ids = parser.minus_ids
         f.limit = parser.limit
+        f.limit_token = parser.limit_token
         return f
 
     def matches(self, task: Task) -> bool:

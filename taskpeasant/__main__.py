@@ -20,6 +20,7 @@ from rich.console import Console
 from rich.prompt import Confirm
 
 from . import _rich as R
+from .commands import _bulk_filter
 from ._dates import parse_date
 from ._taskrc import Taskrc, extract_rc_overrides, load_taskrc
 from .peasant_parser import (_execute_command, _resolve_id, _is_uuid,
@@ -410,7 +411,9 @@ def _main() -> None:
 
     if first == "add" or bulk or (second in mutation_verbs) or (
             _is_uuid(resolved_first) and second in mutation_verbs):
-        if bulk and not args.yes and sys.stdin.isatty():
+        # A filter that will be refused goes straight to its error message
+        if (bulk and not args.yes and sys.stdin.isatty()
+                and not _bulk_filter(bulk[0])[1]):
             filter_tokens, verb, _rest = bulk
             tasks = read_tasks(yaml_path)
             assign_ids(yaml_path, tasks)

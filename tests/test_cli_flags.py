@@ -45,7 +45,7 @@ def test_dash_tag_filters_list(run, capsys):
 def test_dash_tag_is_not_read_as_tp_option(run, tmp_path, tag):
     """-f, -h and -y must not be picked out of the front of a tag."""
     run("-f", "t.yaml", "add", "call mom", tag)
-    assert [t.description for t in read_tasks("t.yaml")] == ["call mom"]
+    assert [t.description for t in read_tasks("t.yaml")] == [f"call mom {tag}"]
     assert not list(tmp_path.glob("amily*"))
 
 

@@ -154,7 +154,7 @@ def cmd_add(yaml_path: str, description: str, tags: Optional[list[str]] = None,
 # ── Per-verb field transitions (shared by single-target and bulk paths) ──────
 
 def _apply_done(t: Task) -> bool:
-    if t.status == "completed":
+    if t.status in ("completed", "deleted"):
         return False
     t.status   = "completed"
     t.end      = _now_iso()
@@ -196,7 +196,7 @@ def cmd_done(yaml_path: str, uuid_prefix: str) -> str:
         return f"No task matching '{uuid_prefix}'"
     before = [t.to_dict()]
     if not _apply_done(t):
-        return f"Task {t.uuid[:8]} is already completed."
+        return f"Task {t.uuid[:8]} is already {t.status}."
     write_tasks(yaml_path, tasks)
     record_undo(yaml_path, "done", before, [t.to_dict()])
     return f"Completed task {t.uuid[:8]}  '{t.description}'"
@@ -361,6 +361,34 @@ _BULK_LABELS = {
 }
 
 
+def _bulk_filter(filter_tokens: list[str]) -> tuple:
+    """(filter, "") when it is safe to act on, else (None, error message)."""
+    from .query import Filter, FilterError
+
+    try:
+        f = Filter.parse(filter_tokens)
+    except FilterError as e:
+        return None, f"Error: {e}"
+    if f.unknown_tokens:
+        # A token the engine can't evaluate would silently match
+        # everything — far too dangerous for a destructive bulk verb.
+        return None, (f"Error: unrecognised filter token "
+                      f"'{f.unknown_tokens[0]}' in bulk operation")
+    if f.minus_ids:
+        # "Not tagged 1" matches nearly every task; the user meant an ID.
+        tok = f.minus_ids[0]
+        return None, (f"Error: '{tok}' is not a task ID, nothing was changed. "
+                      f"For tasks without the tag '{tok[1:]}', use "
+                      f"'not +{tok[1:]}'")
+    if f.limit_token:
+        # Only reports apply a limit; here it would match every task.
+        return None, (f"Error: '{f.limit_token}' only works in reports, "
+                      f"nothing was changed")
+    if not any(t and t.strip() for t in filter_tokens):
+        return None, "Error: empty filter, nothing was changed"
+    return f, ""
+
+
 def cmd_bulk(yaml_path: str, filter_tokens: list[str], verb: str,
              mods: Optional[dict[str, Any]] = None, note: str = "") -> str:
     """Apply a mutation verb to every task matching a filter expression.
@@ -370,20 +398,12 @@ def cmd_bulk(yaml_path: str, filter_tokens: list[str], verb: str,
     completed/deleted/active) are skipped and counted, never errors.
     Any error (unusable filter, bad mods) aborts before writing.
     """
-    from .query import Filter, FilterError
-
     if verb not in _BULK_LABELS:
         return f"Error: unknown bulk verb '{verb}'"
 
-    try:
-        f = Filter.parse(filter_tokens)
-    except FilterError as e:
-        return f"Error: {e}"
-    if f.unknown_tokens:
-        # A token the engine can't evaluate would silently match
-        # everything — far too dangerous for a destructive bulk verb.
-        return (f"Error: unrecognised filter token "
-                f"'{f.unknown_tokens[0]}' in bulk operation")
+    f, err = _bulk_filter(filter_tokens)
+    if err:
+        return err
 
     tasks = _load_tasks(yaml_path)
     assign_ids(yaml_path, tasks)   # annotates virtual tags for the filter

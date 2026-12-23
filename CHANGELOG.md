@@ -29,6 +29,17 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   `write_tasks` get a `ValueError`; `execute_command` still never raises.
 - Text after `--` is now literal for `add`, `log`, `modify`, `annotate`,
   `append`, `prepend` and `denotate`, in `tp` and `execute_command`. (#33)
+- `tp -1 delete` no longer deletes every task. A minus sign before an ID
+  (`-1`, `-1-3`, `-1,2`) in front of a command that changes tasks is now an
+  error; it was read as "not tagged 1". For a tag that is a number, use
+  `not +2026`. Listing with `-2026` is unchanged. (#41)
+- `done` no longer marks deleted tasks as completed. (#41)
+- `tp limit:1 delete` no longer deletes every task. `limit:` in front of a
+  command that changes tasks is now an error, as it only works in reports. So
+  is an empty filter, as in `execute_command("task '' delete", path)` or
+  `cmd_bulk(path, [], "delete")`, which also matched every task. (#41)
+- An empty filter word before a report (`execute_command("task '' list", path)`)
+  is ignored instead of failing with "unbalanced parentheses". (#41)
 
 ### Changed
 - `tp`'s own options (`--file`, `--yes`, `--help`) must come before the

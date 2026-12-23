@@ -184,8 +184,13 @@ Rules:
   never a filterless bulk operation.
 - Filter tokens the engine cannot evaluate **abort** the operation rather
   than silently matching everything.
+- So does a minus sign before an ID (`tp -1 delete`), which would read as
+  "not tagged `1`" and match nearly every task. For a tag that is a number,
+  write `not +2026`. Listing with `-2026` still works.
+- So do `limit:` (`tp limit:1 delete`), which only works in reports, and an
+  empty filter (`execute_command("task '' delete", path)`).
 - Already-completed / already-deleted / already-active tasks are skipped
-  and counted, never errors.
+  and counted, never errors. `done` also skips deleted tasks.
 - The `tp` CLI asks for confirmation when more than one task would be
   touched; pass `--yes` to skip (the programmatic `execute_command` path
   applies without prompting and reports what changed).

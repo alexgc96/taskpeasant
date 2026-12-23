@@ -277,3 +277,9 @@ def test_empty_columns_dropped(yaml_file, make_task):
     write_tasks(yaml_file, [make_task(description="solo")])
     out = execute_command("task list", yaml_file)
     assert "Tags" not in out
+
+
+@pytest.mark.parametrize("words", ["''", "' '", "'' ' '"])
+def test_empty_filter_word_is_ignored(seeded_yaml, words):
+    assert (execute_command(f"task {words} list", seeded_yaml)
+            == execute_command("task list", seeded_yaml))

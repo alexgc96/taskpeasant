@@ -7,7 +7,7 @@
 
 ## Current sprint
 
-_Sprint:_ (between sprints — v0.5.0 shipped)
+_Sprint:_ (between sprints — v0.5.5 shipped)
 _Dates:_ —
 _Goal:_ —
 
@@ -31,6 +31,10 @@ _(Unscheduled. Promote when ready.)_
 
 _(Most recent first. Trim entries once they roll into a release in `CHANGELOG.md`.)_
 
+- **0.5.5** — bug fixes: no overwrite after a failed read or of a
+  damaged undo journal, safer bulk
+  filters, `-word` and `--` handling in `tp`, `sync` stub in
+  `execute_command`.
 - **0.5.0** — hardening: atomic writes (temp file + rename), cross-process
   write lock (`<file>.lock` sidecar), `tp sync` stub, ID-cache cap,
   `py.typed` + annotation sweep, Taskwarrior calendar color parity (week

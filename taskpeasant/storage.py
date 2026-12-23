@@ -245,6 +245,21 @@ def read_tasks(yaml_path: str) -> List[Task]:
         return []
 
 
+def _atomic_write(p: Path, content: str) -> None:
+    """Replace p in one step: a failed write leaves the old file intact."""
+    fd, tmp_path = tempfile.mkstemp(dir=p.parent, suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(content)
+        os.replace(tmp_path, p)
+    except Exception:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
+
+
 def write_tasks(yaml_path: str, tasks: List[Task]) -> None:
     """
     Write task list to `taskpeasant_tasks:`.
@@ -284,17 +299,7 @@ def write_tasks(yaml_path: str, tasks: List[Task]) -> None:
 
             content = yaml.dump(current, default_flow_style=False,
                                 sort_keys=False, allow_unicode=True)
-            fd, tmp_path = tempfile.mkstemp(dir=p.parent, suffix=".tmp")
-            try:
-                with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                    fh.write(content)
-                os.replace(tmp_path, p)
-            except Exception:
-                try:
-                    os.unlink(tmp_path)
-                except OSError:
-                    pass
-                raise
+            _atomic_write(p, content)
 
 
 def assign_ids(yaml_path: str, tasks: List[Task], config: Optional["UrgencyConfig"] = None) -> None:

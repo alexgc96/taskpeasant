@@ -292,3 +292,118 @@ def test_sync_stub_is_plain_text(yaml_file):
     out = execute_command("sync", yaml_file)
     assert "[" not in out and "]" not in out
     assert read_tasks(yaml_file) == []
+
+
+# ── a damaged or unwritable journal (#39) ─────────────────────────────────────
+
+_SNAP = "{uuid: a1111111, description: old}"
+
+_BAD_JOURNALS = {
+    "bad-yaml": b"- {op: [\n",
+    "bad-bytes": b"\xff\n",
+    "not-a-list": b"op: add\n",
+    "bare-string": b"- buy milk\n",
+    "cut-short": f"- op: purge\n  before: [{_SNAP}]\n".encode(),
+    "bad-snapshot": b"- {op: purge, before: [{description: x}], after: []}\n",
+}
+
+
+@pytest.fixture(params=_BAD_JOURNALS)
+def bad_journal(request, yaml_file):
+    """A pending and a deleted task, beside a journal with damage appended."""
+    add(yaml_file, "keep")
+    add(yaml_file, "gone +x")
+    execute_command("task +x delete", yaml_file)
+    damage = _BAD_JOURNALS[request.param]
+    with open(undo_path(yaml_file), "ab" if damage[:1] == b"-" else "wb") as fh:
+        fh.write(damage)
+    return _bytes(undo_path(yaml_file))
+
+
+def _bytes(path):
+    with open(path, "rb") as fh:
+        return fh.read()
+
+
+@pytest.mark.parametrize("command", [
+    "add new", "log new", "ID done", "ID delete", "ID start", "ID stop",
+    "ID annotate hi", "ID modify project:p", "ID append hi", "ID prepend hi",
+    "ID denotate", "ID duplicate", "+PENDING done", "+PENDING duplicate",
+    'import {"description": "new"}',
+])
+def test_bad_journal_is_kept_and_the_change_saved(yaml_file, bad_journal,
+                                                  command):
+    u = uuid_of(yaml_file, "keep")
+    if "denotate" in command or "stop" in command:
+        tasks = read_tasks(yaml_file)
+        tasks[0].annotations = [{"entry": "", "description": "note"}]
+        tasks[0].start = "2026-01-01T00:00:00Z"
+        write_tasks(yaml_file, tasks)
+    before = [t.to_dict() for t in read_tasks(yaml_file)]
+
+    out = execute_command("task " + command.replace("ID", u), yaml_file)
+
+    assert not out.startswith("Error")
+    assert "Warning" in out and undo_path(yaml_file) in out
+    assert [t.to_dict() for t in read_tasks(yaml_file)] != before
+    assert _bytes(undo_path(yaml_file)) == bad_journal
+
+
+@pytest.mark.parametrize("command", ["undo", "purge", "GONE purge", "+x purge"])
+def test_bad_journal_stops_undo_and_purge(yaml_file, bad_journal, command):
+    tasks = _bytes(yaml_file)
+    command = command.replace("GONE", uuid_of(yaml_file, "gone"))
+
+    out = execute_command("task " + command, yaml_file)
+
+    assert out.startswith("Error") and undo_path(yaml_file) in out
+    assert _bytes(yaml_file) == tasks
+    assert _bytes(undo_path(yaml_file)) == bad_journal
+
+
+def test_edit_warns_about_a_bad_journal(yaml_file, bad_journal, monkeypatch,
+                                        capsys):
+    import subprocess
+    from taskpeasant.__main__ import _cli_edit
+    monkeypatch.setattr(subprocess, "call", lambda argv: 0)
+    _cli_edit(yaml_file, uuid_of(yaml_file, "keep"))
+    assert "Warning" in capsys.readouterr().out
+    assert _bytes(undo_path(yaml_file)) == bad_journal
+
+
+@pytest.fixture
+def full_disk(yaml_file, monkeypatch):
+    """Saving the journal fails; saving the tasks works."""
+    add(yaml_file, "gone +x")
+    execute_command("task +x delete", yaml_file)
+    real = os.replace
+
+    def replace(src, dst):
+        if str(dst).endswith(".undo"):
+            raise OSError("disk full")
+        return real(src, dst)
+
+    monkeypatch.setattr(os, "replace", replace)
+
+
+@pytest.mark.parametrize("command", ["purge", "+x purge"])
+def test_purge_keeps_what_it_cannot_record(yaml_file, full_disk, command):
+    out = execute_command("task " + command, yaml_file)
+    assert out.startswith("Error") and "disk full" in out
+    assert uuid_of(yaml_file, "gone")
+
+
+def test_failed_journal_write_is_reported(yaml_file, full_disk):
+    journal = _bytes(undo_path(yaml_file))
+    for command in ("add new", "undo"):
+        out = execute_command("task " + command, yaml_file)
+        assert "Warning" in out and "disk full" in out
+    assert _bytes(undo_path(yaml_file)) == journal
+    assert not [f for f in os.listdir(os.path.dirname(yaml_file))
+                if f.endswith(".tmp")]
+
+
+def test_empty_journal_file_is_usable(yaml_file):
+    open(undo_path(yaml_file), "w").close()
+    assert "Warning" not in add(yaml_file, "one")
+    assert "Undid 'add'" in execute_command("task undo", yaml_file)

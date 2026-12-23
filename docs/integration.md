@@ -73,6 +73,16 @@ Treat as a breaking change if the old behaviour might have been depended on. Oth
 
 No migration. This is the baseline. Studio OS was previously importing from `app.taskpeasant`; after this extraction it imports from the installed `taskpeasant` package. Both paths are valid during the transition — see `app/routes/tasks.py:54` for the import pattern.
 
+### → 0.5.5
+
+No API migration; the frozen contract is untouched. Things an embedder or script may notice:
+
+- **Writes can now fail where they used to overwrite.** If the task file cannot be read or is not a YAML mapping, `write_tasks` and direct `cmd_*` calls raise `ValueError`; `execute_command` returns the error as a string.
+- **A damaged undo journal is now reported.** `purge` and `undo` return an error, and other commands append a warning line to their message. `record_undo` now returns that warning (`""` when all is well).
+- **Some bulk filters are now errors** for commands that change tasks: a minus sign before an ID (`-1`), `limit:`, and an empty filter.
+- **`tp` options** (`--file`, `--yes`, `--help`) must come before the command, and short options can no longer be combined or attached.
+- **`add` and `log` keep `-word`** in the description instead of dropping it, and text after `--` is literal.
+
 ### → 0.5.0
 
 No API migration; the frozen contract is untouched. Four things an embedder may notice:

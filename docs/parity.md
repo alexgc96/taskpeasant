@@ -1,6 +1,6 @@
 # Taskwarrior Parity Matrix
 
-> Status as of TaskPeasant **0.5.0**.
+> Status as of TaskPeasant **0.5.5**.
 > ✓ = supported · ~ = partial / different implementation · ✗ = not supported
 >
 > The reference is Taskwarrior 2.6.x (GothenburgBitFactory/taskwarrior,

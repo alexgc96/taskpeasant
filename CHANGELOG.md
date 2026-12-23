@@ -9,7 +9,23 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+---
+
+## [0.5.5] — 2026-12-23
+
+A bug-fix release, mostly about not losing data: unreadable task files are no
+longer overwritten, nor are damaged undo journals, and bulk commands no
+longer match every task by accident.
+Nothing in the frozen contract (`docs/BACKWARDS_COMPAT.md`) changes. A few
+`tp` command lines now behave differently; see **Changed**.
+
 ### Fixed
+- A damaged undo journal (`<file>.undo`) is no longer treated as empty and
+  overwritten, which lost the only copy of purged tasks. It is left untouched:
+  `undo` and `purge` return an error, and other commands save their change and
+  warn that it cannot be undone. `purge` now records tasks before removing
+  them, and removes nothing if that fails. Journal writes are atomic, and
+  failed ones are reported. (#39)
 - A task file that cannot be read is no longer overwritten by the next write,
   which used to replace every task and report success. Commands that write now
   return an error naming the problem; direct `cmd_*` callers get a
@@ -312,7 +328,8 @@ Initial extraction from the [analogtrsh Studio OS](https://github.com/alexgc96/a
 - YAML storage under dedicated `taskpeasant_tasks:` key with per-file locking and legacy `tasks:`-as-list fallback.
 - Date aliases: `today`, `tomorrow`, `yesterday`, `eow`, `eom`, weekday names.
 
-[Unreleased]: https://github.com/alexgc96/taskpeasant/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/alexgc96/taskpeasant/compare/v0.5.5...HEAD
+[0.5.5]: https://github.com/alexgc96/taskpeasant/compare/v0.5.0...v0.5.5
 [0.5.0]: https://github.com/alexgc96/taskpeasant/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/alexgc96/taskpeasant/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/alexgc96/taskpeasant/compare/v0.2.0...v0.3.0

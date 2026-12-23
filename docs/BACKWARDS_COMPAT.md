@@ -141,7 +141,9 @@ Everything in 0.4.0 is additive. The details an embedder should know:
    urgency coefficients, aliases, contexts, and color rules.
 3. **Undo journal is a sidecar file** (`<yaml_path>.undo`), because §2
    forbids new top-level YAML keys. Deleting the sidecar only loses
-   undo history, never task data. Journal writes never raise.
+   undo history (which includes the only copy of purged tasks), never
+   live task data. Journal problems never raise: the returned message
+   carries a warning, and `purge` returns an error and removes nothing.
 4. **Urgency default switched to the TW polynomial.** §6 freezes the
    ~0–20 scale and the ≥ 0 clamp — both hold. Any caller that passes an
    `UrgencyConfig` or mutates `WEIGHTS` still gets the pre-0.4 additive

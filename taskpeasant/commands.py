@@ -26,7 +26,7 @@ if TYPE_CHECKING:
 from .task_model import Task, _tw_to_iso
 from .storage import read_tasks, write_tasks, assign_ids, _load_tasks
 from .query import apply_filter
-from .undo import record_undo
+from .undo import record_purge, record_undo
 from ._vtags import VIRTUAL_TAG_NAMES
 
 
@@ -146,9 +146,9 @@ def cmd_add(yaml_path: str, description: str, tags: Optional[list[str]] = None,
     )
     tasks.append(t)
     write_tasks(yaml_path, tasks)
-    record_undo(yaml_path, "add", [], [t.to_dict()])
+    warning = record_undo(yaml_path, "add", [], [t.to_dict()])
     label = "recurring task" if recur else "task"
-    return f"Created {label} {new_uuid[:8]}  '{description}'"
+    return f"Created {label} {new_uuid[:8]}  '{description}'{warning}"
 
 
 # ── Per-verb field transitions (shared by single-target and bulk paths) ──────
@@ -198,8 +198,8 @@ def cmd_done(yaml_path: str, uuid_prefix: str) -> str:
     if not _apply_done(t):
         return f"Task {t.uuid[:8]} is already {t.status}."
     write_tasks(yaml_path, tasks)
-    record_undo(yaml_path, "done", before, [t.to_dict()])
-    return f"Completed task {t.uuid[:8]}  '{t.description}'"
+    warning = record_undo(yaml_path, "done", before, [t.to_dict()])
+    return f"Completed task {t.uuid[:8]}  '{t.description}'{warning}"
 
 
 # ── delete ────────────────────────────────────────────────────────────────────
@@ -214,8 +214,8 @@ def cmd_delete(yaml_path: str, uuid_prefix: str) -> str:
     if not _apply_delete(t):
         return f"Task {t.uuid[:8]} is already deleted."
     write_tasks(yaml_path, tasks)
-    record_undo(yaml_path, "delete", before, [t.to_dict()])
-    return f"Deleted task {t.uuid[:8]}  '{t.description}'"
+    warning = record_undo(yaml_path, "delete", before, [t.to_dict()])
+    return f"Deleted task {t.uuid[:8]}  '{t.description}'{warning}"
 
 
 # ── start / stop ──────────────────────────────────────────────────────────────
@@ -230,8 +230,8 @@ def cmd_start(yaml_path: str, uuid_prefix: str) -> str:
     if not _apply_start(t):
         return f"Task {t.uuid[:8]} is already active."
     write_tasks(yaml_path, tasks)
-    record_undo(yaml_path, "start", before, [t.to_dict()])
-    return f"Started task {t.uuid[:8]}  '{t.description}'"
+    warning = record_undo(yaml_path, "start", before, [t.to_dict()])
+    return f"Started task {t.uuid[:8]}  '{t.description}'{warning}"
 
 
 def cmd_stop(yaml_path: str, uuid_prefix: str) -> str:
@@ -243,8 +243,8 @@ def cmd_stop(yaml_path: str, uuid_prefix: str) -> str:
     before = [t.to_dict()]
     _apply_stop(t)
     write_tasks(yaml_path, tasks)
-    record_undo(yaml_path, "stop", before, [t.to_dict()])
-    return f"Stopped task {t.uuid[:8]}  '{t.description}'"
+    warning = record_undo(yaml_path, "stop", before, [t.to_dict()])
+    return f"Stopped task {t.uuid[:8]}  '{t.description}'{warning}"
 
 
 # ── annotate ──────────────────────────────────────────────────────────────────
@@ -259,8 +259,8 @@ def cmd_annotate(yaml_path: str, uuid_prefix: str, note: str) -> str:
     t.annotations.append({"entry": _now_iso(), "description": note})
     t.modified = _now_iso()
     write_tasks(yaml_path, tasks)
-    record_undo(yaml_path, "annotate", before, [t.to_dict()])
-    return f"Annotated task {t.uuid[:8]}."
+    warning = record_undo(yaml_path, "annotate", before, [t.to_dict()])
+    return f"Annotated task {t.uuid[:8]}.{warning}"
 
 
 # ── modify ────────────────────────────────────────────────────────────────────
@@ -340,8 +340,8 @@ def cmd_modify(yaml_path: str, uuid_prefix: str, mods: dict) -> str:
     if err:
         return err
     write_tasks(yaml_path, tasks)
-    record_undo(yaml_path, "modify", before, [t.to_dict()])
-    return f"Modified task {t.uuid[:8]}  '{t.description}'"
+    warning = record_undo(yaml_path, "modify", before, [t.to_dict()])
+    return f"Modified task {t.uuid[:8]}  '{t.description}'{warning}"
 
 
 # ── bulk (filter-targeted mutations: `task +urgent done`) ────────────────────
@@ -476,23 +476,25 @@ def cmd_bulk(yaml_path: str, filter_tokens: list[str], verb: str,
     if not applied:
         return f"{label} 0 tasks{skip_str}."
 
-    write_tasks(yaml_path, tasks)
+    warning = ""
     if verb == "purge":
-        record_undo(yaml_path, "purge",
-                    [before[t.uuid] for t in applied], [])
-    elif verb == "duplicate":
-        record_undo(yaml_path, "duplicate", [],
-                    [t.to_dict() for t in created])
-    else:
-        record_undo(yaml_path, verb,
-                    [before[t.uuid] for t in applied],
-                    [t.to_dict() for t in applied])
+        err = record_purge(yaml_path, [before[t.uuid] for t in applied])
+        if err:
+            return err
+    write_tasks(yaml_path, tasks)
+    if verb == "duplicate":
+        warning = record_undo(yaml_path, "duplicate", [],
+                              [t.to_dict() for t in created])
+    elif verb != "purge":
+        warning = record_undo(yaml_path, verb,
+                              [before[t.uuid] for t in applied],
+                              [t.to_dict() for t in applied])
     lines = [f"{label} {len(applied)} task(s){skip_str}:"]
     for t in applied[:10]:
         lines.append(f"  {t.uuid[:8]}  '{t.description}'")
     if len(applied) > 10:
         lines.append(f"  ... and {len(applied) - 10} more")
-    return "\n".join(lines)
+    return "\n".join(lines) + warning
 
 
 # ── duplicate / purge / log / append / prepend / denotate / import ──────────
@@ -545,9 +547,9 @@ def cmd_duplicate(yaml_path: str, uuid_prefix: str) -> str:
     dup = _duplicate_of(t)
     tasks.append(dup)
     write_tasks(yaml_path, tasks)
-    record_undo(yaml_path, "duplicate", [], [dup.to_dict()])
+    warning = record_undo(yaml_path, "duplicate", [], [dup.to_dict()])
     return (f"Duplicated task {t.uuid[:8]} → {dup.uuid[:8]}  "
-            f"'{dup.description}'")
+            f"'{dup.description}'{warning}")
 
 
 def cmd_purge(yaml_path: str, uuid_prefix: str = "") -> str:
@@ -576,8 +578,10 @@ def cmd_purge(yaml_path: str, uuid_prefix: str = "") -> str:
     for t in remaining:
         if t.depends:
             t.depends = [d for d in t.depends if d not in victim_uuids]
+    err = record_purge(yaml_path, [t.to_dict() for t in victims])
+    if err:
+        return err
     write_tasks(yaml_path, remaining)
-    record_undo(yaml_path, "purge", [t.to_dict() for t in victims], [])
     n = len(victims)
     return f"Purged {n} task{'s' if n != 1 else ''}."
 
@@ -602,8 +606,8 @@ def cmd_log(yaml_path: str, description: str, tags: Optional[list[str]] = None,
     )
     tasks.append(t)
     write_tasks(yaml_path, tasks)
-    record_undo(yaml_path, "log", [], [t.to_dict()])
-    return f"Logged task {t.uuid[:8]}  '{description}'"
+    warning = record_undo(yaml_path, "log", [], [t.to_dict()])
+    return f"Logged task {t.uuid[:8]}  '{description}'{warning}"
 
 
 def _cmd_text_edit(yaml_path: str, uuid_prefix: str, text: str,
@@ -620,9 +624,9 @@ def _cmd_text_edit(yaml_path: str, uuid_prefix: str, text: str,
                      else f"{text} {t.description}")
     t.modified = _now_iso()
     write_tasks(yaml_path, tasks)
-    record_undo(yaml_path, op, before, [t.to_dict()])
+    warning = record_undo(yaml_path, op, before, [t.to_dict()])
     return (f"{'Appended to' if op == 'append' else 'Prepended to'} task "
-            f"{t.uuid[:8]}  '{t.description}'")
+            f"{t.uuid[:8]}  '{t.description}'{warning}")
 
 
 def cmd_append(yaml_path: str, uuid_prefix: str, text: str) -> str:
@@ -646,8 +650,8 @@ def cmd_denotate(yaml_path: str, uuid_prefix: str, pattern: str = "") -> str:
         return (f"Task {t.uuid[:8]} has no annotation matching '{pattern}'"
                 if pattern else f"Task {t.uuid[:8]} has no annotations.")
     write_tasks(yaml_path, tasks)
-    record_undo(yaml_path, "denotate", before, [t.to_dict()])
-    return f"Denotated task {t.uuid[:8]}."
+    warning = record_undo(yaml_path, "denotate", before, [t.to_dict()])
+    return f"Denotated task {t.uuid[:8]}.{warning}"
 
 
 _WIRE_DATE_KEYS = ("entry", "start", "end", "due", "scheduled", "wait",
@@ -703,10 +707,10 @@ def cmd_import(yaml_path: str, json_text: str) -> str:
         return "Error: no importable tasks found in JSON"
 
     write_tasks(yaml_path, tasks)
-    record_undo(yaml_path, "import", before, after)
+    warning = record_undo(yaml_path, "import", before, after)
     return (f"Imported {added + updated} task"
             f"{'s' if added + updated != 1 else ''} "
-            f"({added} new, {updated} updated).")
+            f"({added} new, {updated} updated).{warning}")
 
 
 # ── export (used by Flask API routes) ────────────────────────────────────────

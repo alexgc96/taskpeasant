@@ -324,5 +324,5 @@ output = tp.execute_command("task 1 done", yaml_path)
 
 ```python
 import taskpeasant
-print(taskpeasant.__version__)   # "0.5.0"
+print(taskpeasant.__version__)   # "0.5.5"
 ```

@@ -91,6 +91,23 @@ command).
 
 ---
 
+## Undo journal
+
+`<file>.undo` holds the last 100 changes and the only copy of purged tasks.
+It is written atomically, like the task file. If it cannot be read, or holds
+something that is not a journal entry, TaskPeasant leaves it untouched:
+
+- `undo` and `purge` return an error and change nothing. `purge` also refuses
+  when the journal cannot be written.
+- Every other command saves its change and adds a warning to its message: that
+  change cannot be undone.
+
+Repair the file, or move it away to start a new journal. If you repair it after
+making changes that were not recorded, `undo` restores older versions of those
+tasks.
+
+---
+
 ## Ephemeral integer IDs
 
 Integer IDs are **never stored**. They are assigned at read time to

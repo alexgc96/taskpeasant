@@ -21,6 +21,11 @@ export TASKPEASANT_FILE=~/tasks/work.yaml   # set once, use everywhere
 
 `--yes` / `-y` skips the interactive confirmation on bulk operations.
 
+`tp`'s own options (`--file`, `--yes`, `--help`) go **before** the command.
+Everything from the command on is passed through, so `-tag` filters and text
+such as `--force` are safe. Short options cannot be combined or attached
+(`-yf`, `-fFILE`): write `-y -f FILE`.
+
 All examples below omit `--file` for brevity.
 
 **No `task` prefix needed.** `tp` is the command; what follows is the

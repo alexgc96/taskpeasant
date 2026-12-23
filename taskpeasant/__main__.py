@@ -121,10 +121,14 @@ def _cli_edit(yaml_path: str, uuid_prefix: str) -> None:
 
     import yaml as _yaml
 
-    from .storage import write_tasks
+    from .storage import _load_tasks, write_tasks
     from .undo import record_undo
 
-    tasks = read_tasks(yaml_path)
+    try:
+        tasks = _load_tasks(yaml_path)
+    except (OSError, ValueError) as e:
+        console.print(R.error(str(e)))
+        return
     assign_ids(yaml_path, tasks)
     prefix = uuid_prefix.lower()
     matches = [t for t in tasks if t.uuid.lower().startswith(prefix)]
@@ -174,7 +178,11 @@ def _cli_edit(yaml_path: str, uuid_prefix: str) -> None:
               if k not in known and v not in (None, "")}
     from .commands import _now_iso
     t.modified = _now_iso()
-    write_tasks(yaml_path, tasks)
+    try:
+        write_tasks(yaml_path, tasks)
+    except (OSError, ValueError) as e:
+        console.print(R.error(f"Edit not saved: {e}"))
+        return
     record_undo(yaml_path, "edit", before, [t.to_dict()])
     console.print(R.confirm(f"Edited task {t.uuid[:8]}  '{t.description}'"))
 

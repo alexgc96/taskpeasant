@@ -16,7 +16,7 @@ import time as time_mod
 import pytest
 import yaml
 
-from taskpeasant import storage
+from taskpeasant import execute_command, read_tasks, storage
 from taskpeasant.storage import _os_exclusive_lock, _win_exclusive, write_tasks
 
 
@@ -279,3 +279,142 @@ def test_write_refuses_to_overwrite_a_foreign_file(tmp_path, content):
     with pytest.raises(ValueError):
         write_tasks(str(path), [])
     assert path.read_text() == content
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# A failed read must never lead to a write (#34).
+
+_GOOD = "- {uuid: a1111111-1111-1111-1111-111111111111, description: one}\n"
+
+_DAMAGED = {
+    "bad-field": "taskpeasant_tasks:\n" + _GOOD
+                 + "- {uuid: b2222222, description: two, annotations: 5}\n",
+    "bare-string": "taskpeasant_tasks:\n" + _GOOD + "- buy milk\n",
+    "not-a-list": "taskpeasant_tasks:\n  a: {description: keepme}\n",
+    "legacy-list": "tasks:\n" + _GOOD + "- buy milk\n",
+    "legacy-beside-new": "taskpeasant_tasks:\n" + _GOOD + "tasks:\n- buy milk\n",
+}
+
+_WRITES = ["add new", "log new", "a1111111 done", "a1111111 annotate hi",
+           "+x done", 'import {"description": "new"}', "undo"]
+
+
+@pytest.mark.parametrize("command", _WRITES)
+@pytest.mark.parametrize("damage", _DAMAGED)
+def test_damaged_file_is_never_written(yaml_file, damage, command):
+    execute_command("task add seed", yaml_file)      # something to undo
+    with open(yaml_file, "w") as fh:
+        fh.write(_DAMAGED[damage])
+    journal = _original_bytes(yaml_file + ".undo")
+
+    out = execute_command("task " + command, yaml_file)
+
+    assert out.startswith("Error"), out
+    assert _original_bytes(yaml_file) == _DAMAGED[damage].encode()
+    assert _original_bytes(yaml_file + ".undo") == journal
+
+
+@pytest.mark.parametrize("damage", _DAMAGED)
+def test_write_tasks_refuses_a_damaged_file(yaml_file, make_task, damage):
+    with open(yaml_file, "w") as fh:
+        fh.write(_DAMAGED[damage])
+    with pytest.raises(ValueError):
+        write_tasks(yaml_file, [make_task()])
+    assert _original_bytes(yaml_file) == _DAMAGED[damage].encode()
+
+
+@pytest.mark.parametrize("damage", ["bad-field", "not-a-list"])
+def test_read_tasks_still_never_raises(yaml_file, damage):
+    with open(yaml_file, "w") as fh:
+        fh.write(_DAMAGED[damage])
+    assert read_tasks(yaml_file) == []
+
+
+def test_failed_save_during_read_loses_nothing(yaml_file, monkeypatch):
+    """A due waiting task makes the read itself save; that save may fail."""
+    with open(yaml_file, "w") as fh:
+        fh.write("taskpeasant_tasks:\n" + _GOOD
+                 + "- {uuid: c3333333, description: due, status: waiting,"
+                   " wait: '2000-01-01'}\n")
+    real, calls = os.replace, []
+
+    def fail_once(src, dst):
+        calls.append(dst)
+        if len(calls) == 1:
+            raise OSError("disk full")
+        return real(src, dst)
+
+    monkeypatch.setattr(storage.os, "replace", fail_once)
+    execute_command("task add new", yaml_file)
+
+    assert [t.description for t in read_tasks(yaml_file)] == [
+        "one", "due", "new"]
+
+
+def test_edit_refuses_a_damaged_file(yaml_file, monkeypatch):
+    from taskpeasant.__main__ import _cli_edit
+    with open(yaml_file, "w") as fh:
+        fh.write(_DAMAGED["bare-string"])
+    monkeypatch.setenv("EDITOR", "false")
+    monkeypatch.delenv("VISUAL", raising=False)
+
+    _cli_edit(yaml_file, "a1111111")         # reports, does not raise
+
+    assert _original_bytes(yaml_file) == _DAMAGED["bare-string"].encode()
+
+
+_ONE = "taskpeasant_tasks:\n" + _GOOD
+
+
+@pytest.mark.parametrize("extra", [
+    "- buy milk\n", "-\n", "tasks: [build, test]\n",
+    "tasks:\n- {name: build, annotations: 5}\n",
+])
+def test_reads_still_show_the_good_tasks(yaml_file, extra):
+    """Only writers are strict; reads show what they showed before."""
+    with open(yaml_file, "w") as fh:
+        fh.write(_ONE + extra)
+    assert [t.description for t in read_tasks(yaml_file)] == ["one"]
+
+
+@pytest.mark.parametrize("content, kept", [
+    ("taskpeasant_tasks: {}\n", []),
+    ("taskpeasant_tasks: ''\n", []),
+    ("taskpeasant_tasks: false\n", []),
+    ("taskpeasant_tasks: {}\ntasks:\n" + _GOOD, ["one"]),
+    (_ONE + "-\n", ["one"]),
+])
+def test_nothing_to_lose_can_be_written(yaml_file, content, kept):
+    with open(yaml_file, "w") as fh:
+        fh.write(content)
+    out = execute_command("task add new", yaml_file)
+    assert not out.startswith("Error"), out
+    assert [t.description for t in read_tasks(yaml_file)] == kept + ["new"]
+
+
+@pytest.mark.parametrize("content, detail", [
+    (b"taskpeasant_tasks: [\n", "line 2"),
+    (b"taskpeasant_tasks: \xff\n", "utf-8"),
+    (b"taskpeasant_tasks:\n- {due: 2026-02-30}\n", "day"),
+])
+def test_error_names_the_file_and_the_problem(yaml_file, content, detail):
+    with open(yaml_file, "wb") as fh:
+        fh.write(content)
+    out = execute_command("task add new", yaml_file)
+    assert yaml_file in out and detail in out, out
+
+
+def test_edit_reports_a_refused_save(yaml_file, monkeypatch):
+    """The file is damaged while the editor is open."""
+    import subprocess
+    from taskpeasant.__main__ import _cli_edit
+    execute_command("task add one", yaml_file)
+    uuid = read_tasks(yaml_file)[0].uuid
+
+    def damage(argv):
+        with open(yaml_file, "a") as fh:
+            fh.write("- buy milk\n")
+
+    monkeypatch.setattr(subprocess, "call", damage)
+    _cli_edit(yaml_file, uuid)               # reports, does not raise
+    assert b"buy milk" in _original_bytes(yaml_file)

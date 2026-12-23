@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from .urgency import UrgencyConfig
 
 from .task_model import Task, _tw_to_iso
-from .storage import read_tasks, write_tasks, assign_ids
+from .storage import read_tasks, write_tasks, assign_ids, _load_tasks
 from .query import apply_filter
 from .undo import record_undo
 from ._vtags import VIRTUAL_TAG_NAMES
@@ -122,7 +122,7 @@ def cmd_add(yaml_path: str, description: str, tags: Optional[list[str]] = None,
         return f"Error: '+{reserved}' is a virtual tag and cannot be added."
     if recur and not due:
         return "Error: recur requires a due date"
-    tasks    = read_tasks(yaml_path)
+    tasks    = _load_tasks(yaml_path)
     new_uuid = str(_uuid_mod.uuid4())
     status = "pending"
     if recur:
@@ -190,7 +190,7 @@ def _apply_stop(t: Task) -> bool:
 
 def cmd_done(yaml_path: str, uuid_prefix: str) -> str:
     """Mark a task completed. Sets end, clears start."""
-    tasks = read_tasks(yaml_path)
+    tasks = _load_tasks(yaml_path)
     t     = _find_one(tasks, uuid_prefix)
     if not t:
         return f"No task matching '{uuid_prefix}'"
@@ -206,7 +206,7 @@ def cmd_done(yaml_path: str, uuid_prefix: str) -> str:
 
 def cmd_delete(yaml_path: str, uuid_prefix: str) -> str:
     """Mark a task deleted. Sets end."""
-    tasks = read_tasks(yaml_path)
+    tasks = _load_tasks(yaml_path)
     t     = _find_one(tasks, uuid_prefix)
     if not t:
         return f"No task matching '{uuid_prefix}'"
@@ -222,7 +222,7 @@ def cmd_delete(yaml_path: str, uuid_prefix: str) -> str:
 
 def cmd_start(yaml_path: str, uuid_prefix: str) -> str:
     """Set start to now — task becomes active."""
-    tasks = read_tasks(yaml_path)
+    tasks = _load_tasks(yaml_path)
     t     = _find_one(tasks, uuid_prefix)
     if not t:
         return f"No task matching '{uuid_prefix}'"
@@ -236,7 +236,7 @@ def cmd_start(yaml_path: str, uuid_prefix: str) -> str:
 
 def cmd_stop(yaml_path: str, uuid_prefix: str) -> str:
     """Clear start — task becomes inactive."""
-    tasks = read_tasks(yaml_path)
+    tasks = _load_tasks(yaml_path)
     t     = _find_one(tasks, uuid_prefix)
     if not t:
         return f"No task matching '{uuid_prefix}'"
@@ -251,7 +251,7 @@ def cmd_stop(yaml_path: str, uuid_prefix: str) -> str:
 
 def cmd_annotate(yaml_path: str, uuid_prefix: str, note: str) -> str:
     """Append an annotation to a task."""
-    tasks = read_tasks(yaml_path)
+    tasks = _load_tasks(yaml_path)
     t     = _find_one(tasks, uuid_prefix)
     if not t:
         return f"No task matching '{uuid_prefix}'"
@@ -330,7 +330,7 @@ def cmd_modify(yaml_path: str, uuid_prefix: str, mods: dict) -> str:
     if reserved:
         return f"Error: '+{reserved}' is a virtual tag and cannot be added."
 
-    tasks = read_tasks(yaml_path)
+    tasks = _load_tasks(yaml_path)
     t     = _find_one(tasks, uuid_prefix)
     if not t:
         return f"No task matching '{uuid_prefix}'"
@@ -385,7 +385,7 @@ def cmd_bulk(yaml_path: str, filter_tokens: list[str], verb: str,
         return (f"Error: unrecognised filter token "
                 f"'{f.unknown_tokens[0]}' in bulk operation")
 
-    tasks = read_tasks(yaml_path)
+    tasks = _load_tasks(yaml_path)
     assign_ids(yaml_path, tasks)   # annotates virtual tags for the filter
     matches = [t for t in tasks if f.matches(t)]
     if not matches:
@@ -518,7 +518,7 @@ def _apply_denotate(t: Task, pattern: str) -> bool:
 
 def cmd_duplicate(yaml_path: str, uuid_prefix: str) -> str:
     """Create a pending copy of a task."""
-    tasks = read_tasks(yaml_path)
+    tasks = _load_tasks(yaml_path)
     t     = _find_one(tasks, uuid_prefix)
     if not t:
         return f"No task matching '{uuid_prefix}'"
@@ -536,7 +536,7 @@ def cmd_purge(yaml_path: str, uuid_prefix: str = "") -> str:
     With a uuid_prefix, purge that one task; without, purge every task
     whose status is deleted.
     """
-    tasks = read_tasks(yaml_path)
+    tasks = _load_tasks(yaml_path)
     if uuid_prefix:
         t = _find_one(tasks, uuid_prefix)
         if not t:
@@ -568,7 +568,7 @@ def cmd_log(yaml_path: str, description: str, tags: Optional[list[str]] = None,
     reserved = _reserved_tag(tags)
     if reserved:
         return f"Error: '+{reserved}' is a virtual tag and cannot be added."
-    tasks = read_tasks(yaml_path)
+    tasks = _load_tasks(yaml_path)
     t = Task(
         uuid        = str(_uuid_mod.uuid4()),
         description = description,
@@ -591,7 +591,7 @@ def _cmd_text_edit(yaml_path: str, uuid_prefix: str, text: str,
     """Shared body for append/prepend."""
     if not text.strip():
         return f"Error: text required for '{op}'"
-    tasks = read_tasks(yaml_path)
+    tasks = _load_tasks(yaml_path)
     t     = _find_one(tasks, uuid_prefix)
     if not t:
         return f"No task matching '{uuid_prefix}'"
@@ -617,7 +617,7 @@ def cmd_prepend(yaml_path: str, uuid_prefix: str, text: str) -> str:
 
 def cmd_denotate(yaml_path: str, uuid_prefix: str, pattern: str = "") -> str:
     """Remove an annotation matching pattern (all when no pattern)."""
-    tasks = read_tasks(yaml_path)
+    tasks = _load_tasks(yaml_path)
     t     = _find_one(tasks, uuid_prefix)
     if not t:
         return f"No task matching '{uuid_prefix}'"
@@ -654,7 +654,7 @@ def cmd_import(yaml_path: str, json_text: str) -> str:
         except ValueError as e:
             return f"Error: invalid JSON — {e}"
 
-    tasks = read_tasks(yaml_path)
+    tasks = _load_tasks(yaml_path)
     by_uuid = {t.uuid: i for i, t in enumerate(tasks)}
     before, after = [], []
     added = updated = 0

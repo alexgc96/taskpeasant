@@ -158,48 +158,91 @@ def _parse_iso(s: str):
     return None
 
 
+def _parse_tasks(raw: dict, yaml_path: str, strict: bool = True) -> List[Task]:
+    """
+    Tasks held by a loaded YAML mapping.  With strict (writers), raises
+    ValueError for anything a write would drop.  Without it (read_tasks),
+    skips what is not a task.
+    """
+    def load(key: str) -> List[Task]:
+        tasks = []
+        for n, item in enumerate(raw[key], 1):
+            where = f"{yaml_path}: entry {n} under {key}:"
+            if item is None:            # a stray "-" holds nothing
+                continue
+            if not isinstance(item, dict):
+                if not strict:
+                    continue
+                raise ValueError(f"{where} is not a mapping")
+            try:
+                tasks.append(Task.from_dict(item))
+            except Exception as e:
+                raise ValueError(f"{where} cannot be loaded ({e})") from e
+        return tasks
+
+    # Legacy fallback: old files where TP wrote directly to tasks:.  A
+    # mapping under tasks: is the host app's own data.
+    def legacy() -> List[Task]:
+        return load("tasks") if isinstance(raw.get("tasks"), list) else []
+
+    # Primary: dedicated TP key (no collision with sibling metadata)
+    current = raw.get(_TP_KEY)
+    if not isinstance(current, list):
+        if strict and current not in (None, "", False, {}):
+            raise ValueError(f"{yaml_path}: {_TP_KEY}: is not a list")
+        return legacy()
+    if strict:
+        legacy()        # writes merge a tasks: list, so it must load too
+    return load(_TP_KEY)
+
+
+def _load_tasks(yaml_path: str, strict: bool = True) -> List[Task]:
+    """
+    read_tasks for callers that will write: a file that cannot be read
+    raises instead of looking empty.  A missing file has no tasks.
+    """
+    with _lock_for(yaml_path):
+        try:
+            raw = yaml.safe_load(
+                Path(yaml_path).read_text(encoding="utf-8")) or {}
+        except FileNotFoundError:
+            return []
+        except (yaml.YAMLError, ValueError) as e:  # bad bytes, bad dates too
+            raise ValueError(f"{yaml_path}: cannot be parsed: {e}") from e
+        if not isinstance(raw, dict):
+            raise ValueError(f"{yaml_path}: not a YAML mapping")
+        tasks = _parse_tasks(raw, yaml_path, strict)
+
+        # Auto-transition: waiting → pending when wait date has passed
+        now = datetime.now(timezone.utc)
+        changed = False
+        for t in tasks:
+            if t.status == "waiting" and t.wait:
+                wait_dt = _parse_iso(t.wait)
+                if wait_dt and wait_dt <= now:
+                    t.status = "pending"
+                    t.wait   = ""
+                    changed  = True
+        if changed:
+            try:
+                write_tasks(yaml_path, tasks)   # RLock allows re-entry
+            except Exception as e:      # the next read will try again
+                print(f"[taskpeasant.storage] could not save {yaml_path}: {e}")
+
+        return tasks
+
+
 def read_tasks(yaml_path: str) -> List[Task]:
     """
     Return all Task objects.  Reads from `taskpeasant_tasks:` first; falls
     back to legacy `tasks:` list for files written by very early versions.
-    Never raises.
+    Never raises: an unreadable file is reported and gives [].
     """
-    lock = _lock_for(yaml_path)
-    with lock:
-        try:
-            raw = yaml.safe_load(Path(yaml_path).read_text(encoding="utf-8")) or {}
-
-            # Primary: dedicated TP key (no collision with sibling metadata)
-            tp_list = raw.get(_TP_KEY)
-            if isinstance(tp_list, list):
-                tasks = [Task.from_dict(t) for t in tp_list if isinstance(t, dict)]
-            else:
-                # Legacy fallback: old files where TP wrote directly to tasks:
-                legacy = raw.get("tasks")
-                if isinstance(legacy, list):
-                    tasks = [Task.from_dict(t) for t in legacy if isinstance(t, dict)]
-                else:
-                    return []
-
-            # Auto-transition: waiting → pending when wait date has passed
-            now = datetime.now(timezone.utc)
-            changed = False
-            for t in tasks:
-                if t.status == "waiting" and t.wait:
-                    wait_dt = _parse_iso(t.wait)
-                    if wait_dt and wait_dt <= now:
-                        t.status = "pending"
-                        t.wait   = ""
-                        changed  = True
-            if changed:
-                write_tasks(yaml_path, tasks)   # RLock allows re-entry
-
-            return tasks
-        except FileNotFoundError:
-            return []
-        except Exception as e:
-            print(f"[taskpeasant.storage] read error {yaml_path}: {e}")
-            return []
+    try:
+        return _load_tasks(yaml_path, strict=False)
+    except Exception as e:
+        print(f"[taskpeasant.storage] read error: {e}")
+        return []
 
 
 def write_tasks(yaml_path: str, tasks: List[Task]) -> None:
@@ -222,6 +265,7 @@ def write_tasks(yaml_path: str, tasks: List[Task]) -> None:
                 raise ValueError(f"not overwriting {yaml_path}: not valid YAML") from e
             if not isinstance(current, dict):
                 raise ValueError(f"not overwriting {yaml_path}: not a YAML mapping")
+            _parse_tasks(current, yaml_path)    # refuse to drop unreadable tasks
 
             # Write only to the TP-specific key
             current[_TP_KEY] = [t.to_dict() for t in tasks]

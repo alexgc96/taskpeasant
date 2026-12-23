@@ -243,9 +243,9 @@ def synthesize_tasks(tasks: List[Task], limit: int = 1,
 def synthesize(yaml_path: str, conf) -> None:
     """Read-modify-write wrapper used by the dispatchers.  Only call
     when `recurrence` is enabled; never raises."""
-    from .storage import read_tasks, write_tasks
+    from .storage import _load_tasks, write_tasks
     try:
-        tasks = read_tasks(yaml_path)
+        tasks = _load_tasks(yaml_path)
         if not any(t.status == "recurring" or t.until for t in tasks):
             return
         new_children, changed = synthesize_tasks(

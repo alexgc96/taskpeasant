@@ -72,7 +72,7 @@ def record_undo(yaml_path: str, op: str,
 
 def cmd_undo(yaml_path: str) -> str:
     """Revert the most recent journaled operation."""
-    from .storage import read_tasks, write_tasks
+    from .storage import _load_tasks, write_tasks
     from .task_model import Task
 
     journal = _read_journal(yaml_path)
@@ -83,7 +83,7 @@ def cmd_undo(yaml_path: str) -> str:
     before = entry.get("before") or []
     after = entry.get("after") or []
 
-    tasks = read_tasks(yaml_path)
+    tasks = _load_tasks(yaml_path)
     by_uuid = {t.uuid: i for i, t in enumerate(tasks)}
 
     restored = 0

@@ -10,6 +10,12 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 ## [Unreleased]
 
 ### Fixed
+- A task file that cannot be read is no longer overwritten by the next write,
+  which used to replace every task and report success. Commands that write now
+  return an error naming the problem; direct `cmd_*` callers get a
+  `ValueError`. `read_tasks` shows what it did before. A host's own `tasks:`
+  list whose items are not mappings now blocks writes; it used to be erased.
+  (#34)
 - `execute_command("task sync", ...)` now returns the same
   "intentionally not implemented" message the CLI prints for `sync`
   (plain text, no markup), instead of treating `sync` as a filter word

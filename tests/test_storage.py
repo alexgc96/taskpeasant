@@ -267,3 +267,15 @@ def test_lock_excludes_another_process(tmp_path, yaml_file):
     finally:
         open(release, "w").close()
         holder_proc.wait(timeout=10)
+
+
+@pytest.mark.parametrize("content", [
+    "int main(void) {\n\treturn 0;\n}\n",  # not YAML
+    "just a line of text\n",               # YAML, but not a mapping
+])
+def test_write_refuses_to_overwrite_a_foreign_file(tmp_path, content):
+    path = tmp_path / "main.c"
+    path.write_text(content)
+    with pytest.raises(ValueError):
+        write_tasks(str(path), [])
+    assert path.read_text() == content

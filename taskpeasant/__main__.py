@@ -184,8 +184,9 @@ def _cli_edit(yaml_path: str, uuid_prefix: str) -> None:
     except (OSError, ValueError) as e:
         console.print(R.error(f"Edit not saved: {e}"))
         return
-    record_undo(yaml_path, "edit", before, [t.to_dict()])
-    console.print(R.confirm(f"Edited task {t.uuid[:8]}  '{t.description}'"))
+    warning = record_undo(yaml_path, "edit", before, [t.to_dict()])
+    console.print(R.confirm(
+        f"Edited task {t.uuid[:8]}  '{t.description}'{warning}"))
 
 
 def _execute(raw: str, yaml_path: str, conf) -> str:

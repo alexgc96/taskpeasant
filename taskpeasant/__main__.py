@@ -12,6 +12,7 @@ Default YAML file: ./tasks.yaml or $TASKPEASANT_FILE env var.
 
 import argparse
 import os
+import re
 import shlex
 import sys
 
@@ -215,9 +216,32 @@ def _main() -> None:
         help="skip confirmation prompts (bulk operations)",
     )
     parser.add_argument("command", nargs="*", help="task command tokens")
-    args = parser.parse_args()
-
-    tokens = args.command or []
+    # tp's options come before the command; everything from the first other
+    # word on belongs to the command, dashes and all (`-tag`, `--force`).
+    argv = sys.argv[1:]
+    own, rc, i = [], [], 0
+    while i < len(argv):
+        tok = argv[i]
+        if tok in ("-f", "--file"):
+            own += argv[i:i + 2]
+            i += 2
+            continue
+        if tok in ("-y", "--yes", "-h", "--help") or tok.startswith("--file="):
+            own.append(tok)
+        elif tok.startswith(("rc.", "rc:")):
+            rc.append(tok)
+        else:
+            break
+        i += 1
+    rest = argv[i:]
+    if rest and rest[0] != "--" and rest[0].startswith("--"):
+        parser.error(f"unrecognized arguments: {rest[0]}")
+    elif rest and re.fullmatch(r"-[yh]*f.+\.ya?ml", rest[0]):
+        parser.error(f"{rest[0]}: write the file as -f FILE")
+    if "--" in rest:
+        rest.remove("--")  # the first one only, as argparse did
+    args = parser.parse_args(own)
+    tokens = rc + rest
     # Precedence: --file > $TASKPEASANT_FILE > config data.location > default
     yaml_path = (args.file
                  or os.environ.get("TASKPEASANT_FILE", "")

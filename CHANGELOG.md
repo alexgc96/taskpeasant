@@ -15,6 +15,17 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   (plain text, no markup), instead of treating `sync` as a filter word
   and answering "No matches.". `execute_command` still returns a plain
   string and never raises. (#20)
+- `tp` no longer reads command words that start with `-` as its own options,
+  so `modify -someday` and `-urgent list` work, and `add ... -family` no longer
+  writes to a file named `amily`. (#32)
+- Writing to a file that is not a YAML mapping (or not valid YAML) now fails
+  and leaves the file untouched, instead of overwriting it. Library callers of
+  `write_tasks` get a `ValueError`; `execute_command` still never raises.
+
+### Changed
+- `tp`'s own options (`--file`, `--yes`, `--help`) must come before the
+  command. A trailing `--yes` or `-f FILE` is now part of the command.
+- Short options can no longer be combined or attached (`-yf`, `-fFILE`).
 
 ### Tests
 - **Storage guarantees** (`tests/test_storage.py`): cover the atomic-write

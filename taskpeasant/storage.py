@@ -212,10 +212,16 @@ def write_tasks(yaml_path: str, tasks: List[Task]) -> None:
     with lock:
         with _os_exclusive_lock(yaml_path):
             p = Path(yaml_path)
+            # A file we cannot read as a mapping is someone else's: let the
+            # parse error (or the one below) stop the write.
             try:
                 current = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
-            except Exception:
+            except FileNotFoundError:
                 current = {}
+            except yaml.YAMLError as e:
+                raise ValueError(f"not overwriting {yaml_path}: not valid YAML") from e
+            if not isinstance(current, dict):
+                raise ValueError(f"not overwriting {yaml_path}: not a YAML mapping")
 
             # Write only to the TP-specific key
             current[_TP_KEY] = [t.to_dict() for t in tasks]

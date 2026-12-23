@@ -61,6 +61,41 @@ _MUTATION_VERBS = frozenset(["done", "delete", "start", "stop",
                              "append", "prepend", "denotate"])
 
 
+# Verbs whose arguments are text: `--` after one makes the rest literal.
+_TEXT_VERBS = frozenset(["add", "log", "modify", "annotate",
+                         "append", "prepend", "denotate"])
+
+
+def _before_dashes(tokens: list) -> list:
+    """The words that may still be commands, filters or fields."""
+    return tokens[:tokens.index("--")] if "--" in tokens else tokens
+
+
+def _drop_bare_dashes(tokens: list, conf: Optional[Taskrc] = None) -> list:
+    """Remove the first `--` unless a text verb comes before it.
+
+    `1 -- done` and `-- add x` read as if it were not there.  After a text
+    verb it stays, to mark where the literal words start.  Run this before
+    reading rc.* overrides, which stop at a `--` that is still there.
+    """
+    head = _before_dashes(tokens)
+    words = [w.lower() for w in head]
+    if conf:                            # an alias may stand for a text verb
+        for w in head:
+            words += conf.get(f"alias.{w}", "").lower().split()
+    if len(head) < len(tokens) and not _TEXT_VERBS.intersection(words):
+        return head + tokens[len(head) + 1:]
+    return tokens
+
+
+def _join_text(words: list) -> str:
+    """Join a text verb's arguments, without the `--` marker."""
+    words = list(words)
+    if "--" in words:
+        words.remove("--")
+    return " ".join(words)
+
+
 def _split_bulk(tokens: list):
     """Split `<filter...> <verb> <rest...>` at the first mutation verb.
 
@@ -69,7 +104,7 @@ def _split_bulk(tokens: list):
     an accidental filterless "complete everything".  Returns
     (filter_tokens, verb, rest) or None.
     """
-    for i, tok in enumerate(tokens):
+    for i, tok in enumerate(_before_dashes(tokens)):
         if i >= 1 and tok in _MUTATION_VERBS:
             return tokens[:i], tok, tokens[i + 1:]
     return None
@@ -90,22 +125,26 @@ def _resolve_id(yaml_path: str, tok: str) -> Optional[str]:
     return match.uuid if match else None
 
 
-def _parse_mod_tokens(tokens: list) -> dict:
+def _parse_mod_tokens(tokens: list, keep_minus: bool = False) -> dict:
     """
     Convert a list of tokens into a mods dict.
     Returns: {"due": "2026-04-20", "tags_add": ["render"], "tags_remove": ["draft"], ...}
     """
     mods:       dict = {}
     desc_parts: list = []
+    head = _before_dashes(tokens)
 
-    for tok in tokens:
+    for tok in head:
         # +tag  →  tags_add
         if tok.startswith("+") and len(tok) > 1:
             mods.setdefault("tags_add", []).append(tok[1:])
 
         # -tag  →  tags_remove
         elif tok.startswith("-") and len(tok) > 1:
-            mods.setdefault("tags_remove", []).append(tok[1:])
+            if keep_minus:      # a new task has no tag to remove
+                desc_parts.append(tok)
+            else:
+                mods.setdefault("tags_remove", []).append(tok[1:])
 
         # key:value pairs
         elif ":" in tok and not tok.startswith("("):
@@ -129,6 +168,8 @@ def _parse_mod_tokens(tokens: list) -> dict:
         # bare word — accumulate as description
         else:
             desc_parts.append(tok)
+
+    desc_parts += tokens[len(head) + 1:]    # literal words after `--`
 
     if desc_parts:
         # Only set description if not already set via description:value syntax
@@ -181,6 +222,7 @@ def _execute_command(raw: str, yaml_path: str, config: Taskrc = None,
     # rc.key=value / rc.key:value overrides — applied to a per-call copy
     # of the config (pre-0.4 these were stripped; honoring known keys is
     # a superset, unknown keys still have no effect).
+    tokens = _drop_bare_dashes(tokens, config)
     tokens, rc_overrides = extract_rc_overrides(tokens)
     rc_overrides.pop("__taskrc_path__", None)   # CLI-only concern
     conf = Taskrc(dict(config._values), config.source_path) if config \
@@ -299,7 +341,7 @@ def _execute_command(raw: str, yaml_path: str, config: Taskrc = None,
         return commands.cmd_import(yaml_path, raw[idx + len("import"):])
     if first == "log":
         rest = tokens[1:]
-        mods = _parse_mod_tokens(rest)
+        mods = _parse_mod_tokens(rest, keep_minus=True)
         desc = mods.pop("description", "").strip()
         if not desc:
             return "Error: description is required for 'log'"
@@ -311,7 +353,7 @@ def _execute_command(raw: str, yaml_path: str, config: Taskrc = None,
     # ── 'add' command ────────────────────────────────────────────────────────
     if first == "add":
         rest = tokens[1:]
-        mods = _parse_mod_tokens(rest)
+        mods = _parse_mod_tokens(rest, keep_minus=True)
         desc = mods.pop("description", "").strip()
         if not desc:
             return "Error: description is required for 'add'"
@@ -369,7 +411,7 @@ def _execute_command(raw: str, yaml_path: str, config: Taskrc = None,
         if verb == "stop":
             return commands.cmd_stop(yaml_path, uuid_prefix)
         if verb == "annotate":
-            note = " ".join(rest)
+            note = _join_text(rest)
             if not note:
                 return "Error: annotation text required"
             return commands.cmd_annotate(yaml_path, uuid_prefix, note)
@@ -379,13 +421,13 @@ def _execute_command(raw: str, yaml_path: str, config: Taskrc = None,
             return commands.cmd_purge(yaml_path, uuid_prefix)
         if verb == "append":
             return commands.cmd_append(yaml_path, uuid_prefix,
-                                       " ".join(rest))
+                                       _join_text(rest))
         if verb == "prepend":
             return commands.cmd_prepend(yaml_path, uuid_prefix,
-                                        " ".join(rest))
+                                        _join_text(rest))
         if verb == "denotate":
             return commands.cmd_denotate(yaml_path, uuid_prefix,
-                                         " ".join(rest))
+                                         _join_text(rest))
         if verb == "modify":
             mods = _parse_mod_tokens(rest)
             if not mods:
@@ -398,7 +440,7 @@ def _execute_command(raw: str, yaml_path: str, config: Taskrc = None,
 
     # ── Report engine: `task [filter] <report> [filter]` ─────────────────────
     report_names = set(conf.report_names())
-    for i, tok in enumerate(tokens):
+    for i, tok in enumerate(_before_dashes(tokens)):
         if tok in report_names:
             from .report_engine import run_report
             return run_report(yaml_path, tok,
@@ -415,13 +457,13 @@ def _execute_command(raw: str, yaml_path: str, config: Taskrc = None,
                     "purge") and rest:
             return f"Error: unexpected arguments after '{verb}'"
         if verb == "annotate":
-            note = " ".join(rest)
+            note = _join_text(rest)
             if not note:
                 return "Error: annotation text required"
             return commands.cmd_bulk(yaml_path, filter_tokens, verb, note=note)
         if verb in ("append", "prepend", "denotate"):
             return commands.cmd_bulk(yaml_path, filter_tokens, verb,
-                                     note=" ".join(rest))
+                                     note=_join_text(rest))
         if verb == "modify":
             mods = _parse_mod_tokens(rest)
             if not mods:

@@ -135,6 +135,15 @@ def test_default_project_applied_on_add(home, monkeypatch):
     assert read_tasks(str(data))[1].project == "web"
 
 
+def test_default_project_does_not_land_in_literal_text(home, monkeypatch):
+    data = home / "t.yaml"
+    write_cfg(home / ".taskpeasantrc",
+              f"data:\n  location: {data}\ndefault:\n  project: film\n")
+    run_cli(monkeypatch, ["add", "--", "project:x", "literal"])
+    [task] = read_tasks(str(data))
+    assert (task.description, task.project) == ("project:x literal", "film")
+
+
 def test_urgency_override_affects_cli_scoring(home, monkeypatch, capsys):
     import taskpeasant.urgency as U
     original = dict(U.WEIGHTS)

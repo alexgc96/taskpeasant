@@ -26,6 +26,17 @@ Everything from the command on is passed through, so `-tag` filters and text
 such as `--force` are safe. Short options cannot be combined or attached
 (`-yf`, `-fFILE`): write `-y -f FILE`.
 
+**Literal text.** After `add`, `log`, `modify`, `annotate`, `append`, `prepend`
+or `denotate`, everything following `--` is text: no tags, fields, `rc.`
+overrides or report names.
+
+```bash
+tp add -- project:Home needs -scheduling     # all of it is the description
+```
+
+Before those verbs `--` is ignored (`tp 1 -- done`). `add` and `log` also keep
+a `-word` as part of the description, since a new task has no tag to remove.
+
 All examples below omit `--file` for brevity.
 
 **No `task` prefix needed.** `tp` is the command; what follows is the

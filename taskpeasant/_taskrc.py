@@ -466,7 +466,10 @@ def extract_rc_overrides(tokens: List[str]) -> Tuple[List[str], Dict[str, str]]:
     """
     remaining: List[str] = []
     overrides: Dict[str, str] = {}
-    for tok in tokens:
+    for i, tok in enumerate(tokens):
+        if tok == "--":                # everything from here on is literal
+            remaining.extend(tokens[i:])
+            break
         if tok.startswith("rc.") and len(tok) > 3:
             body = tok[3:]
             for sep in ("=", ":"):

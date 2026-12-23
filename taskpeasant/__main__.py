@@ -23,7 +23,8 @@ from . import _rich as R
 from ._dates import parse_date
 from ._taskrc import Taskrc, extract_rc_overrides, load_taskrc
 from .peasant_parser import (_execute_command, _resolve_id, _is_uuid,
-                             _split_bulk)
+                             _split_bulk,
+                             _before_dashes, _drop_bare_dashes)
 from .query import FilterError, apply_filter
 from .reports import _build_buckets, cmd_burndown
 from .storage import read_tasks, assign_ids
@@ -238,10 +239,8 @@ def _main() -> None:
         parser.error(f"unrecognized arguments: {rest[0]}")
     elif rest and re.fullmatch(r"-[yh]*f.+\.ya?ml", rest[0]):
         parser.error(f"{rest[0]}: write the file as -f FILE")
-    if "--" in rest:
-        rest.remove("--")  # the first one only, as argparse did
     args = parser.parse_args(own)
-    tokens = rc + rest
+    tokens = _drop_bare_dashes(rc + rest)
     # Precedence: --file > $TASKPEASANT_FILE > config data.location > default
     yaml_path = (args.file
                  or os.environ.get("TASKPEASANT_FILE", "")
@@ -330,7 +329,7 @@ def _main() -> None:
         return
 
     # ── Report engine: `task [filter] <report> [filter]` ─────────────────────
-    for i, tok in enumerate(tokens):
+    for i, tok in enumerate(_before_dashes(tokens)):
         if tok in report_names:
             _rich_report(yaml_path, tok, ctx + tokens[:i] + tokens[i + 1:],
                          conf)
@@ -395,8 +394,11 @@ def _main() -> None:
 
     # Config default project: only for `add`, only when none was given
     if (first == "add" and cfg.default_project
-            and not any(t.startswith("project:") for t in tokens)):
-        tokens = tokens + [f"project:{cfg.default_project}"]
+            and not any(t.startswith("project:")
+                        for t in _before_dashes(tokens))):
+        end = len(_before_dashes(tokens))   # not among the literal words
+        tokens = (tokens[:end] + [f"project:{cfg.default_project}"]
+                  + tokens[end:])
 
     if first == "add" or bulk or (second in mutation_verbs) or (
             _is_uuid(resolved_first) and second in mutation_verbs):

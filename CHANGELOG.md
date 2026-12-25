@@ -9,6 +9,11 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Fixed
+- `tp` now prints confirmation and error lines when the terminal encoding
+  cannot represent the status glyphs. Unencodable characters in those lines
+  are escaped for display while task data stays unchanged.
+
 ---
 
 ## [0.5.5] — 2026-12-23

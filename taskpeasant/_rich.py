@@ -6,6 +6,7 @@ Never called from execute_command() or any programmatic API path.
 
 from __future__ import annotations
 
+import sys
 from datetime import datetime, timezone
 from typing import List, Optional, TYPE_CHECKING
 
@@ -407,15 +408,39 @@ def render_calendar(tasks: List[Task],
 
 # ── Confirmation / error lines ────────────────────────────────────────────────
 
-def confirm(msg: str) -> Text:
+def _display_text(value: str, encoding: Optional[str]) -> str:
+    """Keep status-line text printable in the CLI's output encoding.
+
+    The value is only changed for display.  The original task description and
+    error text remain untouched in storage and in the command result.
+    """
+    if not encoding:
+        return value
+    try:
+        value.encode(encoding)
+    except UnicodeEncodeError:
+        return value.encode(encoding, errors="backslashreplace").decode(encoding)
+    return value
+
+
+def _status_line(symbol: str, fallback: str, msg: str, style: str) -> Text:
+    encoding = getattr(sys.stdout, "encoding", None)
+    prefix = symbol
+    if encoding:
+        try:
+            (symbol + " ").encode(encoding)
+        except UnicodeEncodeError:
+            prefix = fallback
+
     t = Text()
-    t.append("✓ ", style="bold green")
-    t.append(msg)
+    t.append(f"{prefix} ", style=style)
+    t.append(_display_text(msg, encoding))
     return t
+
+
+def confirm(msg: str) -> Text:
+    return _status_line("✓", "OK", msg, "bold green")
 
 
 def error(msg: str) -> Text:
-    t = Text()
-    t.append("✗ ", style="bold red")
-    t.append(msg)
-    return t
+    return _status_line("✗", "ERROR", msg, "bold red")

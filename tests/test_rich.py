@@ -5,6 +5,7 @@ One section per renderer, in the same order and with the same
 covers its rule engine in _colors.py."""
 
 from datetime import datetime, timedelta, timezone
+import io
 
 import pytest
 from rich.panel import Panel
@@ -530,3 +531,18 @@ def test_error_line():
     assert isinstance(text, Text)
     assert text.plain == "✗ No task matching 'abc'"
     assert _spans_with_style(text, "bold red") == ["✗ "]
+
+
+@pytest.mark.parametrize(("render", "prefix", "style"), [
+    (confirm, "OK ", "bold green"),
+    (error, "ERROR ", "bold red"),
+])
+def test_status_line_uses_plain_prefix_for_cp1252(monkeypatch, render,
+                                                   prefix, style):
+    stream = io.TextIOWrapper(io.BytesIO(), encoding="cp1252")
+    monkeypatch.setattr("taskpeasant._rich.sys.stdout", stream)
+
+    text = render("café 🚀")
+
+    assert text.plain == prefix + r"café \U0001f680"
+    assert _spans_with_style(text, style) == [prefix]

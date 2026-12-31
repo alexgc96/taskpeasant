@@ -199,6 +199,11 @@ def _execute(raw: str, yaml_path: str, conf) -> str:
 
 
 def main() -> None:
+    # A handler after PYTHONIOENCODING's colon is an explicit user choice.
+    if ":" not in os.environ.get("PYTHONIOENCODING", ""):
+        reconfigure = getattr(sys.stdout, "reconfigure", None)
+        if reconfigure is not None:
+            reconfigure(errors="backslashreplace")
     try:
         _main()
     except FilterError as e:

@@ -83,3 +83,55 @@ def test_utf8_cli_keeps_unicode_status_glyphs(tmp_path):
     assert missing.returncode == 0
     assert "✗ No task with ID 99" in stdout
     assert stderr == ""
+
+
+def test_cp1252_cli_escapes_unencodable_task_data(tmp_path):
+    added, data = _run_cli(
+        tmp_path, "utf-8", "add", "café 🚀", "project:café 🚀", "+café🚀")
+    assert added.returncode == 0
+
+    commands = [
+        (("list",), "café \\U0001f680"),
+        (("next",), "café \\U0001f680"),
+        (("all",), "café \\U0001f680"),
+        (("1", "info"), "café \\U0001f680"),
+        (("projects",), "café \\U0001f680"),
+        (("tags",), "café\\U0001f680"),
+        (("summary",), "café \\U0001f680"),
+        (("_get", "1.description"), "café \\U0001f680"),
+    ]
+    for args, expected in commands:
+        result, _ = _run_cli(tmp_path, "cp1252", *args)
+        stdout, stderr = _output(result, "cp1252")
+        assert result.returncode == 0, (args, stderr)
+        assert expected in stdout, (args, stdout)
+        assert stderr == "", args
+
+    state = yaml.safe_load(data.read_text(encoding="utf-8"))
+    assert state["taskpeasant_tasks"][0]["description"] == "café 🚀"
+
+
+def test_explicit_pythonioencoding_error_handler_is_preserved(tmp_path):
+    added, _ = _run_cli(tmp_path, "utf-8", "add", "café 🚀")
+    assert added.returncode == 0
+
+    result, _ = _run_cli(
+        tmp_path, "cp1252:replace", "_get", "1.description")
+    stdout, stderr = _output(result, "cp1252")
+
+    assert result.returncode == 0, stderr
+    assert stdout.strip() == "café ?"
+    assert stderr == ""
+
+
+def test_main_accepts_stdout_without_reconfigure(monkeypatch):
+    from taskpeasant import __main__ as cli
+
+    called = []
+    monkeypatch.delenv("PYTHONIOENCODING", raising=False)
+    monkeypatch.setattr(cli.sys, "stdout", object())
+    monkeypatch.setattr(cli, "_main", lambda: called.append(True))
+
+    cli.main()
+
+    assert called == [True]

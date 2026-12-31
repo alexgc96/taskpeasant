@@ -13,6 +13,9 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - `tp` now prints confirmation and error lines when the terminal encoding
   cannot represent the status glyphs. Unencodable characters in those lines
   are escaped for display while task data stays unchanged.
+- Task text that the terminal encoding cannot represent is now escaped instead
+  of crashing display commands with `UnicodeEncodeError`. Explicit error
+  handlers in `PYTHONIOENCODING` are preserved. (#46)
 
 ---
 
